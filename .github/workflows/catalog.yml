@@ -16,6 +16,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    outputs:
+      artifact_name: ${{ steps.artifact_name.outputs.name }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -23,8 +25,14 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest -v
       - run: python build.py
+      - name: Select unique Pages artifact name
+        id: artifact_name
+        run: echo "name=github-pages-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - name: Report catalog counts
+        run: python -c 'import json; d=json.load(open("public/status.json")); print(d["checkedAt"], {k:v["matched"] for k,v in d["catalogs"].items()})'
       - uses: actions/upload-pages-artifact@v4
         with:
+          name: ${{ steps.artifact_name.outputs.name }}
           path: public
   deploy:
     needs: build
@@ -35,3 +43,5 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}
