@@ -14,5 +14,3 @@ A separate, catalog-only Stremio/Nuvio add-on for India-trending titles already 
 ## Development
 
 Python 3.12 standard library only. `python -m unittest -v` runs tests. `python build.py` accesses public catalog JSON endpoints and writes static `public/` output. GitHub Pages must be configured to deploy from GitHub Actions. First successful scheduled run is required to confirm runner access; do not assume live deployment from fixture tests.
-
-One-title pilot: Hail Mary only includes a catalog-preview status text "Available in Telugu" to test Nuvio’s native hero metadata badge. The original artwork, genre, title and synopsis remain unchanged. Existing status metadata is not overwritten. Clients that enrich detail metadata may replace or ignore the label. No other titles or source catalogs are affected.
