@@ -13,4 +13,6 @@ A separate, catalog-only Stremio/Nuvio add-on for India-trending titles already 
 
 ## Development
 
-Python 3.12 standard library only. `python -m unittest -v` runs tests. `python build.py` accesses public catalog JSON endpoints and writes static `public/` output. GitHub Pages must be configured to deploy from GitHub Actions. First successful scheduled run is required to confirm runner access; do not assume live deployment from fixture tests.
+Python 3.12 with Pillow 13.0.0 (single-title optional hero badge rendering). `python -m unittest -v` runs tests. `python build.py` accesses public catalog JSON endpoints and writes static `public/` output. GitHub Pages must be configured to deploy from GitHub Actions. First successful scheduled run is required to confirm runner access; do not assume live deployment from fixture tests.
+
+One-title pilot: Hail Mary only gets a small Available in Telugu pill on its existing backdrop. A failed artwork fetch leaves the original backdrop unchanged. The other titles and source catalogs remain unaffected.
