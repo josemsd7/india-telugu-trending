@@ -3,7 +3,7 @@ import json
 import pathlib
 import tempfile
 import unittest
-from build import chart, evidence, select, render, NAMES
+from build import chart, evidence, select, render, NAMES, activity_date, recent_selection
 
 NOW = dt.datetime(2026, 12, 30, tzinfo=dt.timezone.utc)
 TODAY = NOW.date()
@@ -24,6 +24,38 @@ class Tests(unittest.TestCase):
         self.assertNotIn('tt9999999',matches)
     def test_empty_chart_fails(self):
         with self.assertRaises(ValueError): chart({'metas':[]},'movie')
+    def test_recency_windows_and_order(self):
+        items = {str(i): {'evidence': {'id':'tt1234567','type':'movie','ottReleaseDate':date}, 'ranks':{}}
+                 for i,date in enumerate(['2026-12-16','2026-12-17','2026-12-30','2026-12-31'])}
+        recent = recent_selection(items, 'movie', TODAY)
+        self.assertEqual(list(recent), ['1','2'])
+        self.assertEqual(recent['1']['activityDate'], '2026-12-17')
+        for v in items.values(): v['evidence']['type']='series'
+        self.assertEqual(list(recent_selection(items,'series',TODAY)),['0','1','2'])
+
+    def test_episode_recency_is_season_specific_and_not_future(self):
+        source='https://v3-cinemeta.strem.io/meta/series/tt31862809.json'
+        row={'id':'tt31862809','type':'series','ottReleaseDate':'2026-07-30','latestAiredDate':'2026-12-30','reportedSeasons':[3], 'releaseListings':[
+           {'season':3,'audioEvidence':'Telugu audio confirmed','airDateSource':source,'lastAiredDate':'2026-12-24'},
+           {'season':4,'audioEvidence':'Unknown season','airDateSource':source,'lastAiredDate':'2026-12-30'},
+           {'season':3,'audioEvidence':'Telugu audio confirmed','airDateSource':source,'lastAiredDate':'2027-01-14'},
+           {'season':3,'audioEvidence':'Telugu audio confirmed','airDateSource':'https://example.com/other-series','lastAiredDate':'2026-12-29'},
+           {'season':3,'airDateSource':source,'lastAiredDate':'2026-12-28'}]}
+        self.assertEqual(activity_date(row,TODAY),'2026-12-24')
+        result=recent_selection({'tt31862809':{'evidence':row,'ranks':{}}},'series',TODAY)
+        self.assertEqual(result['tt31862809']['activityDate'],'2026-12-24')
+        row['releaseListings']=[]
+        self.assertEqual(activity_date(row,TODAY),'2026-07-30')
+        self.assertFalse(recent_selection({'tt31862809':{'evidence':row}},'series',TODAY))
+
+    def test_empty_recent_row_has_valid_pagination(self):
+        with tempfile.TemporaryDirectory() as d:
+            render(d,{'movie':[],'series':[]},{})
+            for kind in ('movie','series'):
+                route=pathlib.Path(d)/f'catalog/{kind}/{NAMES[kind][0]}.json'
+                self.assertEqual(json.loads(route.read_text()),{'metas':[]})
+                self.assertEqual(json.loads((route.with_suffix('')/'skip=0.json').read_text()),{'metas':[]})
+
     def test_stremio_protocol_exact_end(self):
         data={'movie':[{'id':'tt1234567'}],'series':[{'id':'tt7654321'}]}
         with tempfile.TemporaryDirectory() as d:

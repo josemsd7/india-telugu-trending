@@ -17,6 +17,7 @@ KINDS = ('movie', 'series')
 NAMES = {'movie': ('india-telugu-trending-movies', 'India Trending · Telugu Audio — Movies'), 'series': ('india-telugu-trending-series', 'India Trending · Telugu Audio — Series')}
 IMDB = re.compile(r'^tt\d{7,10}$')
 PAGE = 100
+RECENCY_DAYS = {"movie": 14, "series": 30}
 
 
 def fetch(url):
@@ -57,6 +58,33 @@ def evidence(payload, kind, source, today, now):
     if not out:
         raise ValueError(f'No eligible evidence: {source}/{kind}')
     return out
+
+
+
+def activity_date(row, today):
+    """Use the Telugu OTT release or a released episode of a verified Telugu season.
+
+    A series-wide latest episode can belong to a season with unknown Telugu audio.
+    Only the individual accepted release listing's exact season and provenance qualify.
+    """
+    dates = []
+    if valid_date(row.get('ottReleaseDate'), today):
+        dates.append(row['ottReleaseDate'])
+    if row.get('type') == 'series':
+        source_url = f"https://v3-cinemeta.strem.io/meta/series/{row['id']}.json"
+        reported = {n for n in row.get('reportedSeasons', []) if type(n) is int and n > 0}
+        for listing in row.get('releaseListings') or []:
+            if (type(listing.get('season')) is int and listing['season'] in reported
+                    and listing.get('audioEvidence') and listing.get('airDateSource') == source_url
+                    and valid_date(listing.get('lastAiredDate'), today)):
+                dates.append(listing['lastAiredDate'])
+    return max(dates, default='')
+
+
+def recent_selection(selected, kind, today):
+    cutoff = (today - dt.timedelta(days=RECENCY_DAYS[kind]-1)).isoformat()
+    return {id_: dict(v, activityDate=activity_date(v['evidence'], today))
+            for id_,v in selected.items() if activity_date(v['evidence'], today) >= cutoff}
 
 
 def chart(payload, kind):
@@ -126,17 +154,20 @@ def build(out):
         provider_charts = {}
         for provider in PROVIDERS:
             provider_charts[provider] = chart(fetch(f'{RADAR}/{kind}/streamradar-{provider}-top10-{tail}.json'), kind)
-        selected = select(accepted, overall, provider_charts)
-        if not selected:
-            raise ValueError(f'No {kind} matches; retain last successful deployment')
+        all_selected = select(accepted, overall, provider_charts)
+        if not all_selected:
+            raise ValueError(f'No {kind} chart/evidence matches; retain last successful deployment')
+        # A legitimate quiet release window may be empty. Publish a valid empty row,
+        # rather than falling back to stale old titles or unrelated recommendations.
+        selected = recent_selection(all_selected, kind, today)
         def meta(item):
             id_, v = item
             return source_meta(kind, id_, v['evidence']['source'], v['evidence']['name'])
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             cards = list(pool.map(meta, selected.items()))
         generated[kind] = cards
-        reports[kind] = {'accepted': len(accepted), 'overall_entries': len(overall), 'provider_entries': {k: len(v) for k,v in provider_charts.items()}, 'matched': len(cards), 'items': [{'id': id_, 'name': v['evidence']['name'], 'ottReleaseDate': v['evidence']['ottReleaseDate'], 'platforms': v['evidence']['platforms'], 'catalog': v['evidence']['source'], 'ranks': v['ranks']} for id_,v in selected.items()]}
-    render(out, generated, {'checkedAt': now.isoformat(), 'ranking': 'IndiaStreams overall order; supplementary StreamRadar provider-chart order; not a unified measured audience ranking', 'sources': {'audio': OWN, 'overall': INDIA, 'providers': RADAR}, 'catalogs': reports})
+        reports[kind] = {'accepted': len(accepted), 'overall_entries': len(overall), 'provider_entries': {k: len(v) for k,v in provider_charts.items()}, 'matchedBeforeRecency': len(all_selected), 'windowDays': RECENCY_DAYS[kind], 'matched': len(cards), 'items': [{'id': id_, 'name': v['evidence']['name'], 'ottReleaseDate': v['evidence']['ottReleaseDate'], 'activityDate': v['activityDate'], 'platforms': v['evidence']['platforms'], 'catalog': v['evidence']['source'], 'ranks': v['ranks']} for id_,v in selected.items()]}
+    render(out, generated, {'checkedAt': now.isoformat(), 'ranking': 'IndiaStreams overall order; supplementary StreamRadar provider-chart order; not a unified measured audience ranking', 'recency': 'Rolling India calendar days: movies 14, series 30; Telugu OTT date or a verified released episode in a listed Telugu season', 'sources': {'audio': OWN, 'overall': INDIA, 'providers': RADAR}, 'catalogs': reports})
 
 
 def render(out, generated, status):
@@ -146,7 +177,7 @@ def render(out, generated, status):
         p = out / path
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':'))+'\n', encoding='utf-8')
-    manifest = {'id': 'org.josemsd7.india.telugu.trending', 'version': '1.0.0', 'name': 'India Trending — Telugu Audio', 'description': 'Indian OTT discovery: trending chart identities intersected with Telugu original and dubbed release evidence. Catalog only; no streams.', 'resources': ['catalog'], 'types': list(KINDS), 'idPrefixes': ['tt'], 'catalogs': [{'type': k, 'id': NAMES[k][0], 'name': NAMES[k][1], 'extra': [{'name': 'skip', 'isRequired': False}]} for k in KINDS]}
+    manifest = {'id': 'org.josemsd7.india.telugu.trending', 'version': '1.0.0', 'name': 'India Trending — Telugu Audio', 'description': 'Recent Indian OTT discovery: trending movies released in the last 14 days; series OTT or verified Telugu season episode activity in the last 30 days. Catalog only; no streams.', 'resources': ['catalog'], 'types': list(KINDS), 'idPrefixes': ['tt'], 'catalogs': [{'type': k, 'id': NAMES[k][0], 'name': NAMES[k][1], 'extra': [{'name': 'skip', 'isRequired': False}]} for k in KINDS]}
     save('manifest.json', manifest)
     save('status.json', status)
     for kind, cards in generated.items():
@@ -155,7 +186,7 @@ def render(out, generated, status):
         for offset in set(range(0, len(cards)+PAGE, PAGE)) | {len(cards)}:
             save(f'{route}/skip={offset}.json', {'metas': cards[offset:offset+PAGE]})
     (out / '.nojekyll').touch()
-    (out / 'index.html').write_text('<!doctype html><meta charset="utf-8"><title>India Trending — Telugu Audio</title><h1>India Trending — Telugu Audio</h1><p>Two catalog-only rows, with previously verified Telugu OTT release evidence. <a href="manifest.json">Manifest</a> · <a href="status.json">Sources and freshness</a></p>', encoding='utf-8')
+    (out / 'index.html').write_text('<!doctype html><meta charset="utf-8"><title>India Trending — Telugu Audio</title><h1>India Trending — Telugu Audio</h1><p>Two catalog-only rows: trending Telugu OTT movies in the last 14 days and series activity in the last 30 days (India calendar). <a href="manifest.json">Manifest</a> · <a href="status.json">Sources and freshness</a></p>', encoding='utf-8')
 
 
 if __name__ == '__main__':
