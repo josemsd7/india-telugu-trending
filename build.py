@@ -8,7 +8,7 @@ import re
 import time
 import urllib.request
 from zoneinfo import ZoneInfo
-from hero_badge import decorate_pilot
+from hero_label import decorate_pilot
 
 OWN = {'original': 'https://josemsd7.github.io/telugu-original-catalog', 'dub': 'https://josemsd7.github.io/telugu-dub-catalog'}
 INDIA = 'https://indiastreams.rdata.in/catalog'
@@ -140,7 +140,7 @@ def build(out):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.astimezone(ZoneInfo('Asia/Kolkata')).date()
     reports, generated = {}, {}
-    badge_pilot = None
+    label_pilot = None
     for kind in KINDS:
         suffix = '' if kind == 'movie' else '/series'
         accepted = {}
@@ -170,13 +170,13 @@ def build(out):
         if kind == 'movie':
             decorated=[]
             for card in cards:
-                card, report = decorate_pilot(card, selected[card['id']]['evidence'], out)
-                if report: badge_pilot = report
+                card, report = decorate_pilot(card, selected[card['id']]['evidence'])
+                if report: label_pilot = report
                 decorated.append(card)
             cards=decorated
         generated[kind] = cards
         reports[kind] = {'accepted': len(accepted), 'overall_entries': len(overall), 'provider_entries': {k: len(v) for k,v in provider_charts.items()}, 'matchedBeforeRecency': len(all_selected), 'windowDays': RECENCY_DAYS[kind], 'matched': len(cards), 'items': [{'id': id_, 'name': v['evidence']['name'], 'ottReleaseDate': v['evidence']['ottReleaseDate'], 'activityDate': v['activityDate'], 'platforms': v['evidence']['platforms'], 'catalog': v['evidence']['source'], 'ranks': v['ranks']} for id_,v in selected.items()]}
-    render(out, generated, {'checkedAt': now.isoformat(), 'ranking': 'IndiaStreams overall order; supplementary StreamRadar provider-chart order; not a unified measured audience ranking', 'recency': 'Rolling India calendar days: movies 14, series 30; Telugu OTT date or a verified released episode in a listed Telugu season', 'sources': {'audio': OWN, 'overall': INDIA, 'providers': RADAR}, 'catalogs': reports, 'heroBadgePilot': badge_pilot})
+    render(out, generated, {'checkedAt': now.isoformat(), 'ranking': 'IndiaStreams overall order; supplementary StreamRadar provider-chart order; not a unified measured audience ranking', 'recency': 'Rolling India calendar days: movies 14, series 30; Telugu OTT date or a verified released episode in a listed Telugu season', 'sources': {'audio': OWN, 'overall': INDIA, 'providers': RADAR}, 'catalogs': reports, 'heroLabelPilot': label_pilot})
 
 
 def render(out, generated, status):

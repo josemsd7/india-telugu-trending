@@ -23,7 +23,6 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install --disable-pip-version-check -r requirements.txt
       - run: python -m unittest -v
       - run: python build.py
       - name: Select unique Pages artifact name

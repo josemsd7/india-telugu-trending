@@ -3,9 +3,7 @@ import json
 import pathlib
 import tempfile
 import unittest
-import io
-from PIL import Image
-from hero_badge import decorate_pilot, PILOT_ID
+from hero_label import decorate_pilot, PILOT_ID, LABEL
 from build import chart, evidence, select, render, NAMES, activity_date, recent_selection
 
 NOW = dt.datetime(2026, 12, 30, tzinfo=dt.timezone.utc)
@@ -51,19 +49,17 @@ class Tests(unittest.TestCase):
         self.assertEqual(activity_date(row,TODAY),'2026-07-30')
         self.assertFalse(recent_selection({'tt31862809':{'evidence':row}},'series',TODAY))
 
-    def test_badge_pilot_only_and_preserves_metadata(self):
-        original = {'id':PILOT_ID,'type':'movie','name':'Hail Mary','description':'Plot','poster':'https://example.com/poster.jpg','background':f'https://images.metahub.space/background/medium/{PILOT_ID}/img'}
-        buf=io.BytesIO();Image.new('RGB',(1280,720),(60,90,120)).save(buf,format='JPEG')
-        with tempfile.TemporaryDirectory() as d:
-            decorated,report=decorate_pilot(original,{'source':'dub'},d,lambda _:buf.getvalue())
-            self.assertEqual(report['status'],'rendered')
-            self.assertEqual({k:v for k,v in decorated.items() if k!='background'},{k:v for k,v in original.items() if k!='background'})
-            paths=list((pathlib.Path(d)/'hero-badges').glob('*.jpg'))
-            self.assertEqual(len(paths),1)
-            with Image.open(paths[0]) as image:self.assertEqual(image.size,(1280,720))
-            for c,e in [(original,{'source':'original'}),(dict(original,id='tt1234567'),{'source':'dub'}),(dict(original,type='series'),{'source':'dub'})]:
-                self.assertEqual(decorate_pilot(c,e,d,lambda _:self.fail('should not fetch')),(c,None))
-            self.assertEqual(decorate_pilot(original,{'source':'dub'},d,lambda _:b'bad image')[0],original)
+    def test_label_pilot_only_and_preserves_metadata(self):
+        original = {'id':PILOT_ID,'type':'movie','name':'Hail Mary','description':'Plot','poster':'https://example.com/poster.jpg','background':'https://example.com/hero.jpg','genres':['Malayalam']}
+        decorated,report=decorate_pilot(original,{'source':'dub'})
+        self.assertEqual(report['state'],'provided')
+        self.assertEqual(decorated['status'],LABEL)
+        self.assertEqual({k:v for k,v in decorated.items() if k!='status'},original)
+        self.assertEqual(decorate_pilot(original,{'source':'original'}),(original,None))
+        for c in (dict(original,id='tt1234567'),dict(original,type='series')):
+            self.assertEqual(decorate_pilot(c,{'source':'dub'}),(c,None))
+        real_status=dict(original,status='Released')
+        self.assertEqual(decorate_pilot(real_status,{'source':'dub'})[0],real_status)
 
     def test_empty_recent_row_has_valid_pagination(self):
         with tempfile.TemporaryDirectory() as d:
